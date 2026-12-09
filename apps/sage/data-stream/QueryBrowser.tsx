@@ -215,33 +215,32 @@ const getPythonSnippet = (query: BH.Params)  => {
 }
 
 
-function getAppMenus() {
-  return BH.getPluginCounts({
-    start: `-90d`,
-    tail: 1,
-  }).then((data) => getUniqueAppOpts(data.map(o => o.meta.plugin)))
+// Build the app picker from plugins with observations in the last 90 days.
+function getAppMenus(signal: AbortSignal) {
+  return BH.getFilterValues({start: '-90d', fields: ['plugin']}, signal)
+    .then(({plugin}) => getUniqueAppOpts(plugin))
 }
 
 
-async function getFilterMenus({plugin, task, name}, siteIDs) {
-  const data = await BH.getData({
-    start: `-1d`,
-    tail: 1,
+// Populate the other pickers from the past day of matching observations.
+async function getFilterMenus({plugin, task, name}, siteIDs, signal: AbortSignal) {
+  const fields = ['vsn', 'name', 'sensor', 'deviceName', 'task'] as const
+  const options = await BH.getFilterValues({
+    start: '-1d',
+    fields: plugin ? fields.slice(0, -1) : fields,
     filter: {
       ...(plugin ? {plugin} : {}),
       ...(task ? {task} : {}),
       ...(name ? {name} : {})
     }
-  })
+  }, signal)
 
   return {
-    nodes: getUniqueNodeOpts(data.map(o => o.meta.vsn), siteIDs),
-    names: getUniqueOpts(data.map(o => o.name)),
-    sensors: getUniqueOpts(data.map(o => o.meta.sensor)),
-    deviceNames: getUniqueOpts(data.map(o => o.meta.deviceName)),
-    ...(plugin ? {} : {
-      tasks: getUniqueOpts(data.map(o => o.meta.task))
-    })
+    nodes: getUniqueNodeOpts(options.vsn ?? [], siteIDs),
+    names: getUniqueOpts(options.name ?? []),
+    sensors: getUniqueOpts(options.sensor ?? []),
+    deviceNames: getUniqueOpts(options.deviceName ?? []),
+    ...(plugin ? {} : {tasks: getUniqueOpts(options.task ?? [])})
   }
 }
 
@@ -496,15 +495,38 @@ export default function QueryBrowser() {
   }, [app, name, node, sensor, deviceName, task, type, mimeType])
 
 
-  // update filter menus whenever app or task changes
   useEffect(() => {
-    if (!siteIDs || (!app && !task)) return
+    const controller = new AbortController()
+    getAppMenus(controller.signal)
+      .then(apps => {
+        if (!controller.signal.aborted) setMenus(prev => ({...prev, apps}))
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setError(error.message)
+      })
+    BK.getSiteIDs()
+      .then(ids => {
+        if (!controller.signal.aborted) setSiteIDs(ids)
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setError(error.message)
+      })
+    return () => controller.abort()
+  }, [])
 
-    getFilterMenus({plugin: app, task, name: null}, siteIDs)
+  const menuPlugin = app || (type == 'apps' ? defaultPlugin : null)
+  useEffect(() => {
+    if (!siteIDs || (!menuPlugin && !task && !name)) return
+
+    const controller = new AbortController()
+    getFilterMenus({plugin: menuPlugin, task, name}, siteIDs, controller.signal)
       .then(menuItems => {
-        setMenus(prev => ({...prev, ...menuItems}))
-      }).catch(error => setError(error.message))
-  }, [app, task, siteIDs])
+        if (!controller.signal.aborted) setMenus(prev => ({...prev, ...menuItems}))
+      }).catch(error => {
+        if (!controller.signal.aborted) setError(error.message)
+      })
+    return () => controller.abort()
+  }, [menuPlugin, task, name, siteIDs])
 
 
   // show/hide sensor column if needed
@@ -546,28 +568,6 @@ export default function QueryBrowser() {
   // initial loading of everything
   useEffect(() => {
     const plugin = app || (type == 'apps' ? defaultPlugin : null)
-
-    function fetchAppMenu() {
-      getAppMenus()
-        .then((data) => {
-          setMenus(prev => ({...prev, apps: data}))
-        }).catch(error => setError(error.message))
-    }
-
-    function fetchFilterMenus() {
-      if (!plugin && !task && !name) {
-        // don't bother fetching filter menus if there's no filter at all
-        return
-      }
-
-      BK.getSiteIDs().then(siteIDs => {
-        setSiteIDs(siteIDs)
-        getFilterMenus({plugin, task, name}, siteIDs)
-          .then(menuItems => {
-            setMenus(prev => ({...prev, ...menuItems}))
-          }).catch(error => setError(error.message))
-      })
-    }
 
     function fetchData() {
       const query = {
@@ -623,10 +623,7 @@ export default function QueryBrowser() {
         })
     }
 
-    // fetch everything
-    fetchAppMenu()
     fetchData()
-    fetchFilterMenus()
   }, [
     app, node, name, sensor, task, deviceName, type, mimeType,
     start, end, queryCount, setLoading // ignore "rules" since done on client side

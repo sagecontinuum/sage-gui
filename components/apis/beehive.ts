@@ -1,5 +1,6 @@
 import config from '../../config'
 export const url = config.beehive
+export const filterValuesUrl = config.beehiveFilterValues
 
 import { handleErrors } from '../fetch-utils'
 import { groupBy, mapValues, flatten } from 'lodash'
@@ -130,6 +131,18 @@ export async function getData(params: Params, abortable?: boolean) : Promise<Rec
     .map(str => JSON.parse(str))
 
   return metrics
+}
+
+
+type FilterValueField = 'plugin' | 'vsn' | 'name' | 'sensor' | 'task' | 'deviceName'
+
+/** Fetches distinct values for the requested menus from Beehive's default bucket. */
+export async function getFilterValues<Field extends FilterValueField>(
+  params: {start: string, end?: string, fields: readonly Field[], filter?: Params['filter']},
+  signal?: AbortSignal
+): Promise<{[key in Field]: string[]}> {
+  const response = await post(`${filterValuesUrl}/filter-values`, params, signal)
+  return response.json()
 }
 
 

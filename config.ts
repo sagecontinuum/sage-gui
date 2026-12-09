@@ -1,6 +1,7 @@
 type Config = {
   // endpoints
   beehive: string
+  beehiveFilterValues: string
   beekeeper: string
   ecr: string
   es: string
@@ -46,6 +47,8 @@ type ScheduledMaintenance = {
 const prod: Config = {
   // endpoints; no trailing slashes in API endpoints
   beehive: 'https://data.sagecontinuum.org/api/v1',
+  // Canary until filter-values is promoted on /api/v1.
+  beehiveFilterValues: 'https://data.sagecontinuum.org/api/v2-canary',
   beekeeper: 'https://api.sagecontinuum.org',
   ecr: 'https://ecr.sagecontinuum.org/api',
   es: 'https://es.sagecontinuum.org/api/v1',
