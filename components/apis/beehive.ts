@@ -30,6 +30,7 @@ export type Params = {
   start?: string | Date
   end?: string | Date
   tail?: number
+  latest?: boolean
   filter?: {
     [tag: string]: string
   }
@@ -523,15 +524,19 @@ type RecentRecArgs = {
   name?: string
   sensor?: string
   deviceName?: string
-  start?: string // default: '-4d'
-  tail?: number  // default: 1
+  start?: string // defaults to '-4d' for the recent history query
+  tail?: number
+  latest?: boolean
 }
 
 export async function getRecentRecord(args: RecentRecArgs) : Promise<Record[]> {
-  const {node, vsn, name, sensor, deviceName, start = '-4d', tail = null} = args
+  const {node, vsn, name, sensor, deviceName, latest, tail = null} = args
+  // Omit the preview start so the last-point lookup can search older data.
+  const start = latest ? undefined : (args.start ?? '-4d')
 
   const data = await getData({
-    start,
+    ...(start && {start}),
+    ...(latest && {latest}),
     filter: {
       ...(node && {node}),
       ...(vsn && {vsn}),
