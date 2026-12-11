@@ -29,6 +29,7 @@ export type Params = {
   start?: string | Date
   end?: string | Date
   tail?: number
+  latest?: boolean
   filter?: {
     [tag: string]: string
   }
@@ -130,6 +131,18 @@ export async function getData(params: Params, abortable?: boolean) : Promise<Rec
     .map(str => JSON.parse(str))
 
   return metrics
+}
+
+
+type FilterValueField = 'plugin' | 'vsn' | 'name' | 'sensor' | 'task' | 'deviceName'
+
+/** Fetches distinct values for the requested menus from Beehive's default bucket. */
+export async function getFilterValues<Field extends FilterValueField>(
+  params: {start: string, end?: string, fields: readonly Field[], filter?: Params['filter']},
+  signal?: AbortSignal
+): Promise<{[key in Field]: string[]}> {
+  const response = await post(`${url}/filter-values`, params, signal)
+  return response.json()
 }
 
 
@@ -510,15 +523,19 @@ type RecentRecArgs = {
   name?: string
   sensor?: string
   deviceName?: string
-  start?: string // default: '-4d'
-  tail?: number  // default: 1
+  start?: string // defaults to '-4d' for the recent history query
+  tail?: number
+  latest?: boolean
 }
 
 export async function getRecentRecord(args: RecentRecArgs) : Promise<Record[]> {
-  const {node, vsn, name, sensor, deviceName, start = '-4d', tail = null} = args
+  const {node, vsn, name, sensor, deviceName, latest, tail = null} = args
+  // Omit the preview start so the last-point lookup can search older data.
+  const start = latest ? undefined : (args.start ?? '-4d')
 
   const data = await getData({
-    start,
+    ...(start && {start}),
+    ...(latest && {latest}),
     filter: {
       ...(node && {node}),
       ...(vsn && {vsn}),

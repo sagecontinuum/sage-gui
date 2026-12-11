@@ -88,8 +88,7 @@ export default memo(function RecentDataTable(props: Props) {
           const d = data.pop()
           if (!d) {
             // find for latest record
-            const q = {...query, tail: 1, start: '-999y'}
-            BH.getRecentRecord(q)
+            return BH.getRecentRecord({...query, latest: true})
               .then(data => {
                 const d = data.pop()
                 if (!d) {
